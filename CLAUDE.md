@@ -148,16 +148,24 @@ Webhook to sync Clerk → DB is not yet implemented. Add it at `src/app/api/webh
 
 ## Canvas editor
 
-The mockup editor lives in `src/components/editor/` and `src/app/(dashboard)/editor/`.
+The mockup editor lives in `src/components/editor/` and `src/app/(dashboard)/dashboard/editor/[id]/`.
 
-- **Library:** Fabric.js 5.x (not v6 — API is different)
-- **Canvas state** is serialized via `canvas.toJSON()` and stored in `Mockup.canvasJson`
-- **Restore** via `canvas.loadFromJSON(mockup.canvasJson)`
-- The garment base image is always the bottom-most object (`sendObjectToBack`)
-- Design placement is constrained by `Template.designArea` — clip or snap to those bounds
-- Export: `canvas.toDataURL({ format: 'png', multiplier: exportScale })` → POST to `/api/upload`
+- **Library:** Fabric.js 5.x (not v6 — API is different). Loaded client-side only via `loadFabric()` in `src/lib/export.ts`.
+- **Templates** are a static catalog in `src/lib/templates.ts` (`TEMPLATES`, `GARMENT_COLORS`); garment art is `public/templates/<slug>.svg` on a 1000×1200 logical canvas. Garments are white with grey shading and recolored with a `BlendColor` multiply filter.
+- **Garment** is `canvas.backgroundImage` and the dashed print-area guide is `canvas.overlayImage`; both are `excludeFromExport`, so `Mockup.canvasJson` holds only design layers.
+- **Restore** via `enlivenDesign()` in `src/lib/export.ts` — it keeps layers that fail to load as locked placeholders so autosave never deletes them.
+- Design layers are clipped to `designArea` with a `clipPath`; the garment's own shading is multiplied over the design (editor, exports, thumbnails).
+- **State:** Zustand store in `src/hooks/useEditor.ts` (undo/redo history, autosave revision, save status, owner id).
+- **Persistence** goes through the adapter in `editor/[id]/mockup-source.ts`: localStorage in demo mode, `/api/mockups/[id]` otherwise.
+- **Export** (PNG/WebP, 1–3×, all-colorways zip) renders a separate StaticCanvas in `src/lib/export.ts` — never export the editing canvas.
 
 When adding editor features, keep side effects (upload, DB save) outside the canvas components — pass callbacks down from the page.
+
+---
+
+## Demo mode
+
+`IS_DEMO` (`src/lib/demo.ts`) is true when `NEXT_PUBLIC_DEMO_MODE=true` or `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` is unset. In demo mode there is no Clerk, no DB access, API routes return 503, and pages use `src/lib/local-store.ts` (localStorage). CI builds in demo mode, so it needs no secrets. Dashboard URLs live under `/dashboard/*` (`src/app/(dashboard)/dashboard/`).
 
 ---
 
@@ -288,15 +296,14 @@ npx prisma migrate reset     # wipe + re-apply all migrations (dev only)
 These are known gaps — if asked to implement them, check this list first:
 
 1. **Clerk webhook** (`/api/webhooks/clerk`) — syncs new Clerk users to the `User` table on `user.created` event. Without this, users who sign up won't have a DB row yet.
-2. **Editor page** (`/dashboard/editor/[id]`) — the actual page wrapping `MockupCanvas` + `EditorToolbar`. The components exist but the page route doesn't.
-3. **Brands page** (`/dashboard/brands`) — list + create brand form. Schema and API route exist.
-4. **Collections page** (`/dashboard/collections`) — list + create. Schema exists.
-5. **Settings / billing page** — upgrade flow using Stripe Checkout.
-6. **ThemeProvider** — dark mode toggle.
-7. **`/api/mockups/[id]`** — PATCH (save canvas), DELETE, GET single.
-8. **`/api/templates`** — GET public list for the template gallery.
-9. **Zustand editor store** — `src/hooks/useEditor.ts` is a stub.
-10. **Export pipeline** — canvas → dataURL → Cloudinary → `Export` row.
+2. **Collections page** (`/dashboard/collections`) — list + create. Schema exists.
+3. **Settings / billing page** — upgrade flow using Stripe Checkout.
+4. **ThemeProvider** — dark mode toggle.
+5. **`/api/templates`** — GET public list (the app currently reads the static `TEMPLATES` catalog).
+6. **Server export pipeline** — upload exports to Cloudinary and record `Export` rows (client-side download works).
+7. **Migration for `Mockup.garmentColor`** — run `npx prisma migrate dev --name mockup-garment-color`.
+8. **Non-demo mode is untested end to end** — Clerk + Prisma + Cloudinary paths are written but have not been run against real services.
+9. **Brands page create/edit in non-demo mode** — currently list-only.
 
 ---
 

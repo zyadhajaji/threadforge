@@ -105,7 +105,8 @@ model Mockup {
   brandId     String?
   templateId  String
   name        String
-  canvasJson  Json         // Fabric.js canvas serialization
+  canvasJson   Json         // Fabric.js canvas serialization
+  garmentColor String       @default("#FFFFFF") // hex tint applied to the garment base
   previewUrl  String?      // Generated preview (Cloudinary)
   status      MockupStatus @default(DRAFT)
   createdAt   DateTime     @default(now())

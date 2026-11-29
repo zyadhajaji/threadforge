@@ -3,8 +3,12 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
 import { db } from "@/lib/db";
+import { IS_DEMO } from "@/lib/demo";
+import { demoModeResponse } from "@/lib/api";
 
 export async function POST(req: Request) {
+  if (IS_DEMO) return demoModeResponse();
+
   const body = await req.text();
   const sig = (await headers()).get("stripe-signature")!;
 

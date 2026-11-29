@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1200" width="1000" height="1200">
+<defs>
+<linearGradient id="tf-side" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#1c1c24" stop-opacity=".17"/><stop offset=".10" stop-color="#1c1c24" stop-opacity=".06"/><stop offset=".26" stop-color="#1c1c24" stop-opacity="0"/><stop offset=".74" stop-color="#1c1c24" stop-opacity="0"/><stop offset=".90" stop-color="#1c1c24" stop-opacity=".06"/><stop offset="1" stop-color="#1c1c24" stop-opacity=".17"/></linearGradient>
+<linearGradient id="tf-vert" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#1c1c24" stop-opacity=".0"/><stop offset=".6" stop-color="#1c1c24" stop-opacity=".0"/><stop offset="1" stop-color="#1c1c24" stop-opacity=".07"/></linearGradient>
+<linearGradient id="tf-inner" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#dcdce2"/><stop offset="1" stop-color="#eeeef1"/></linearGradient>
+<filter id="tf-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
+<filter id="tf-soft2" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+<filter id="tf-soft3" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3"/></filter>
+<filter id="tf-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="7"/><feColorMatrix type="matrix" values="0 0 0 0 .1  0 0 0 0 .1  0 0 0 0 .12  0 0 0 .28 -.14"/></filter>
+<clipPath id="tf-body"><path d="M200,392 L800,392 L812,1108 Q812,1116 804,1116 L196,1116 Q188,1116 188,1108 Z"/></clipPath>
+<pattern id="tf-weave" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0,.5 H8 M.5,0 V8" stroke="#1c1c24" stroke-opacity=".05" stroke-width="1"/></pattern></defs>
+<g transform="translate(0,-23)">
+
+<path d="M200,392 L800,392 L812,1108 Q812,1116 804,1116 L196,1116 Q188,1116 188,1108 Z" fill="#ffffff"/>
+<g clip-path="url(#tf-body)">
+<rect x="0" y="0" width="1000" height="1200" fill="url(#tf-side)"/>
+<rect x="0" y="0" width="1000" height="1200" fill="url(#tf-vert)"/>
+<rect x="0" y="0" width="1000" height="1200" fill="url(#tf-weave)"/><path d="M200,392 L800,392 L800,470" fill="none" stroke="#1c1c24" stroke-opacity="0.055999999999999994" stroke-width="30" stroke-linecap="round" stroke-linejoin="round" filter="url(#tf-soft)"/><path d="M228,520 C300,600 330,700 318,820" fill="none" stroke="#1c1c24" stroke-opacity="0.041999999999999996" stroke-width="30" stroke-linecap="round" stroke-linejoin="round" filter="url(#tf-soft)"/><path d="M188,1000 L812,1000 L812,1130 L188,1130 Z" fill="none" stroke="#1c1c24" stroke-opacity="0.049" stroke-width="40" stroke-linecap="round" stroke-linejoin="round" filter="url(#tf-soft2)"/><rect x="190" y="394" width="620" height="44" fill="#1c1c24" fill-opacity=".03"/><path d="M190,438 L810,438" fill="none" stroke="#1c1c24" stroke-opacity="0.21000000000000002" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M192,430 L808,430" fill="none" stroke="#6f6f7a" stroke-opacity="0.8250000000000001" stroke-width="2.2" stroke-dasharray="7 5" stroke-linecap="round"/><path d="M192,446 L808,446" fill="none" stroke="#6f6f7a" stroke-opacity="0.8250000000000001" stroke-width="2.2" stroke-dasharray="7 5" stroke-linecap="round"/><path d="M202,1098 L798,1098" fill="none" stroke="#6f6f7a" stroke-opacity="0.675" stroke-width="2.2" stroke-dasharray="7 5" stroke-linecap="round"/><path d="M206,452 L206,1100" fill="none" stroke="#6f6f7a" stroke-opacity="0.5249999999999999" stroke-width="2.2" stroke-dasharray="7 5" stroke-linecap="round"/><path d="M794,452 L794,1100" fill="none" stroke="#6f6f7a" stroke-opacity="0.5249999999999999" stroke-width="2.2" stroke-dasharray="7 5" stroke-linecap="round"/>
+<rect x="0" y="0" width="1000" height="1200" filter="url(#tf-grain)" opacity="0.5"/>
+</g>
+<path d="M200,392 L800,392 L812,1108 Q812,1116 804,1116 L196,1116 Q188,1116 188,1108 Z" fill="none" stroke="#c4c4ca" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M345,500 L345,410 C345,140 655,140 655,410 L655,500" fill="none" stroke="#1c1c24" stroke-opacity="0.06999999999999999" stroke-width="40" stroke-linecap="round" stroke-linejoin="round" filter="url(#tf-soft)" transform="translate(6,8)"/>
+<path d="M340,492 L340,402 C340,120 660,120 660,402 L660,492" fill="none" stroke="#c4c4ca" stroke-width="40" stroke-linejoin="round"/>
+<path d="M340,492 L340,402 C340,120 660,120 660,402 L660,492" fill="none" stroke="#ffffff" stroke-width="36" stroke-linejoin="round"/>
+<path d="M340,492 L340,402 C340,120 660,120 660,402 L660,492" fill="none" stroke="#6f6f7a" stroke-opacity=".6" stroke-width="30" stroke-dasharray="6 5" stroke-linejoin="round"/>
+<path d="M340,492 L340,402 C340,120 660,120 660,402 L660,492" fill="none" stroke="#fdfdfd" stroke-width="27" stroke-linejoin="round"/>
+<path d="M340,492 L340,402 C340,120 660,120 660,402 L660,492" fill="none" stroke="#1c1c24" stroke-opacity=".05" stroke-width="44" stroke-linejoin="round" filter="url(#tf-soft3)"/>
+<rect x="318" y="432" width="44" height="62" fill="#ffffff" stroke="#c4c4ca" stroke-width="2.4"/><path d="M323,437 h34 v52 h-34 Z M323,437 L357,489 M357,437 L323,489" fill="none" stroke="#8a8a94" stroke-opacity=".6" stroke-width="2" stroke-dasharray="6 4"/><rect x="638" y="432" width="44" height="62" fill="#ffffff" stroke="#c4c4ca" stroke-width="2.4"/><path d="M643,437 h34 v52 h-34 Z M643,437 L677,489 M677,437 L643,489" fill="none" stroke="#8a8a94" stroke-opacity=".6" stroke-width="2" stroke-dasharray="6 4"/>
+</g>
+</svg>

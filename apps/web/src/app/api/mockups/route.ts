@@ -1,14 +1,16 @@
-import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { IS_DEMO } from "@/lib/demo";
+import { demoModeResponse, getCurrentDbUser, notFound, unauthorized } from "@/lib/api";
 import { createMockupSchema } from "@/lib/validations";
 
 export async function GET() {
-  const { userId } = await auth();
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (IS_DEMO) return demoModeResponse();
 
-  const user = await db.user.findUnique({ where: { clerkId: userId } });
-  if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+  const { userId, user } = await getCurrentDbUser();
+  if (!userId) return unauthorized();
+  if (!user) return notFound("User not found");
 
   const mockups = await db.mockup.findMany({
     where: { userId: user.id },
@@ -20,20 +22,37 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (IS_DEMO) return demoModeResponse();
 
-  const user = await db.user.findUnique({ where: { clerkId: userId } });
-  if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+  const { userId, user } = await getCurrentDbUser();
+  if (!userId) return unauthorized();
+  if (!user) return notFound("User not found");
 
-  const body = await req.json();
+  const body: unknown = await req.json().catch(() => null);
   const parsed = createMockupSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
+    return NextResponse.json({ success: false, error: parsed.error.flatten() }, { status: 422 });
+  }
+
+  const { templateId, templateSlug, canvasJson, ...rest } = parsed.data;
+  const template = await db.template.findFirst({
+    where: templateId ? { id: templateId } : { slug: templateSlug },
+    select: { id: true },
+  });
+  if (!template) return notFound("Template not found");
+
+  if (rest.brandId) {
+    const brand = await db.brand.findFirst({ where: { id: rest.brandId, userId: user.id } });
+    if (!brand) return notFound("Brand not found");
   }
 
   const mockup = await db.mockup.create({
-    data: { ...parsed.data, userId: user.id },
+    data: {
+      ...rest,
+      canvasJson: canvasJson as Prisma.InputJsonValue,
+      templateId: template.id,
+      userId: user.id,
+    },
     include: { template: true },
   });
 
