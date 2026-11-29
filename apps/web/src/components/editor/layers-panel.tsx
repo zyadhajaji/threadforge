@@ -11,6 +11,8 @@ const KIND_ICON: Record<LayerKind, typeof Type> = { text: Type, image: ImageIcon
 
 interface LayersPanelProps {
   uploading: boolean;
+  /** Adding layers is disabled until the canvas is ready (and forever if it failed to start). */
+  disabled?: boolean;
   onAddText: () => void;
   onAddFiles: (files: File[]) => void;
   onSelect: (id: string) => void;
@@ -18,7 +20,7 @@ interface LayersPanelProps {
   onMove: (id: string, direction: "up" | "down") => void;
 }
 
-export function LayersPanel({ uploading, onAddText, onAddFiles, onSelect, onToggleVisibility, onMove }: LayersPanelProps) {
+export function LayersPanel({ uploading, disabled, onAddText, onAddFiles, onSelect, onToggleVisibility, onMove }: LayersPanelProps) {
   const layers = useEditor((s) => s.layers);
   const selectedIds = useEditor((s) => s.selectedIds);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -34,13 +36,13 @@ export function LayersPanel({ uploading, onAddText, onAddFiles, onSelect, onTogg
             variant="outline"
             size="sm"
             onClick={() => fileRef.current?.click()}
-            disabled={uploading}
+            disabled={uploading || disabled}
             className="justify-start"
           >
             {uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ImagePlus className="mr-2 h-4 w-4" />}
             Image
           </Button>
-          <Button variant="outline" size="sm" onClick={onAddText} className="justify-start">
+          <Button variant="outline" size="sm" onClick={onAddText} disabled={disabled} className="justify-start">
             <Type className="mr-2 h-4 w-4" />
             Text
           </Button>

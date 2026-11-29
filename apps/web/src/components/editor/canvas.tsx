@@ -6,10 +6,15 @@ import { Loader2, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   CUSTOM_PROPS,
+  SERIALIZE_PROPS,
   applyPrintClip,
   createGarmentImage,
+  createShadingMap,
   enlivenDesign,
+  installPrintShading,
+  isPlaceholder,
   loadFabric,
+  restorePlaceholders,
   resolveFontFamily,
   tintGarment,
   type DesignJson,
@@ -35,15 +40,16 @@ export type SelectionInfo = {
   id: string | null;
   kind: LayerKind | null;
   name: string;
-  /** Center of the object, relative to the print area's top-left (logical px). */
+  /** Top-left of the object's bounding box, relative to the print area's top-left (logical px). */
   x: number;
   y: number;
   angle: number;
   opacity: number;
-  /** Uniform scale in percent. */
-  scale: number;
+  /** Size in print-area px (unrotated, aspect ratio locked). */
   width: number;
   height: number;
+  /** A layer that failed to load; kept unchanged, can only be deleted. */
+  placeholder: boolean;
   text?: {
     value: string;
     fontKey: FontKey;
@@ -60,7 +66,10 @@ export type SelectionPatch = Partial<{
   y: number;
   angle: number;
   opacity: number;
-  scale: number;
+  /** New width in print-area px; height follows (aspect locked). */
+  width: number;
+  /** New height in print-area px; width follows (aspect locked). */
+  height: number;
   text: string;
   fontKey: FontKey;
   fontSize: number;
@@ -89,6 +98,8 @@ export interface EditorApi {
   redo: () => void;
   getDesignJson: () => DesignJson;
   hasSelection: () => boolean;
+  /** Commit any pending edit and return the latest snapshot (null if the editor isn't usable). */
+  flush: () => EditorSnapshot | null;
 }
 
 interface MockupCanvasProps {
@@ -98,7 +109,10 @@ interface MockupCanvasProps {
   /** Multiplier over the fit-to-viewport zoom. */
   zoomFactor: number;
   onReady?: () => void;
+  /** Fatal: the editor could not start. It stays read-only so the stored design is never overwritten. */
   onError?: (message: string) => void;
+  /** Non-fatal problems, e.g. layers that couldn't be loaded and are kept as placeholders. */
+  onWarning?: (message: string) => void;
   onSelectionChange?: (info: SelectionInfo | null) => void;
   /** Files dropped onto the canvas; the parent decides how to store them. */
   onDropFiles?: (files: File[]) => void;
@@ -135,7 +149,7 @@ function round(n: number, digits = 0) {
 }
 
 export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function MockupCanvas(
-  { template, initialJson, initialColor, zoomFactor, onReady, onError, onSelectionChange, onDropFiles },
+  { template, initialJson, initialColor, zoomFactor, onReady, onError, onWarning, onSelectionChange, onDropFiles },
   ref
 ) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -144,14 +158,19 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
   const canvasRef = useRef<FabricNamespace.Canvas | null>(null);
   const garmentRef = useRef<FabricNamespace.Image | null>(null);
   const restoringRef = useRef(false);
+  /** Incremented per restore; only the latest restore may apply its result. */
+  const restoreSeq = useRef(0);
+  /** Set when init failed: every mutating action becomes a no-op. */
+  const failedRef = useRef(false);
+  const readyRef = useRef(false);
   const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [loading, setLoading] = useState(true);
   const [dragActive, setDragActive] = useState(false);
   const [fitZoom, setFitZoom] = useState(0);
 
   // Keep latest callbacks without re-running the init effect.
-  const callbacks = useRef({ onReady, onError, onSelectionChange });
-  callbacks.current = { onReady, onError, onSelectionChange };
+  const callbacks = useRef({ onReady, onError, onWarning, onSelectionChange });
+  callbacks.current = { onReady, onError, onWarning, onSelectionChange };
   const initial = useRef({ json: initialJson, color: initialColor });
 
   const area = template.designArea;
@@ -161,9 +180,10 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
   const serialize = useCallback((): EditorSnapshot | null => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
-    const json = canvas.toJSON([...CUSTOM_PROPS]) as DesignJson;
+    const json = canvas.toJSON([...SERIALIZE_PROPS]) as DesignJson;
     // Only design layers are persisted; drop canvas-level keys we don't own.
-    const design: DesignJson = { version: json.version, objects: json.objects ?? [] };
+    // Placeholders are swapped back to the original JSON of the layer they stand for.
+    const design: DesignJson = { version: json.version, objects: restorePlaceholders(json.objects ?? []) };
     return { json: JSON.stringify(design), garmentColor: useEditor.getState().garmentColor };
   }, []);
 
@@ -190,20 +210,20 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
       callbacks.current.onSelectionChange?.(null);
       return;
     }
-    const center = active.getCenterPoint();
+    const box = active.getBoundingRect(true, true);
     const isGroup = active.type === "activeSelection";
     const info: SelectionInfo = {
       count: isGroup ? ids.length : 1,
       id: isGroup ? null : active.tfId ?? null,
       kind: isGroup ? null : layerKind(active),
       name: isGroup ? `${ids.length} layers` : layerName(active),
-      x: round(center.x - area.x),
-      y: round(center.y - area.y),
+      x: round(box.left - area.x),
+      y: round(box.top - area.y),
       angle: round(active.angle ?? 0),
       opacity: round(active.opacity ?? 1, 2),
-      scale: round((active.scaleX ?? 1) * 100),
       width: round(active.getScaledWidth()),
       height: round(active.getScaledHeight()),
+      placeholder: !isGroup && isPlaceholder(active),
     };
     if (!isGroup && info.kind === "text") {
       const t = active as FabricNamespace.IText & DesignObject;
@@ -225,7 +245,7 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
       clearTimeout(commitTimer.current);
       commitTimer.current = null;
     }
-    if (restoringRef.current) return;
+    if (restoringRef.current || failedRef.current || !readyRef.current) return;
     const snapshot = serialize();
     if (snapshot) useEditor.getState().commit(snapshot);
     refreshLayers();
@@ -243,18 +263,28 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
     async (snapshot: EditorSnapshot) => {
       const f = fabricRef.current;
       const canvas = canvasRef.current;
-      if (!f || !canvas) return;
+      if (!f || !canvas || failedRef.current) return;
+      const seq = ++restoreSeq.current;
+      if (commitTimer.current) {
+        clearTimeout(commitTimer.current);
+        commitTimer.current = null;
+      }
       restoringRef.current = true;
       try {
-        const objects = await enlivenDesign(f, JSON.parse(snapshot.json) as DesignJson, area);
+        const { objects } = await enlivenDesign(f, JSON.parse(snapshot.json) as DesignJson, area, {
+          placeholders: true,
+        });
+        // A newer undo/redo started meanwhile (or the canvas is gone): drop this result.
+        if (seq !== restoreSeq.current || canvasRef.current !== canvas) return;
         canvas.discardActiveObject();
         canvas.remove(...canvas.getObjects());
         objects.forEach((obj) => canvas.add(obj));
         if (garmentRef.current) tintGarment(f, garmentRef.current, snapshot.garmentColor);
         canvas.requestRenderAll();
       } finally {
-        restoringRef.current = false;
+        if (seq === restoreSeq.current) restoringRef.current = false;
       }
+      if (seq !== restoreSeq.current) return;
       refreshLayers();
       refreshSelection();
     },
@@ -305,6 +335,8 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
         if (cancelled) return;
         garmentRef.current = garment;
         canvas.setBackgroundImage(garment, () => undefined);
+        installPrintShading(canvas, await createShadingMap(template, GARMENT_RESOLUTION), template);
+        if (cancelled) return;
 
         // Dashed print-area guide, drawn above the design but excluded from JSON/export.
         const guide = new f.Rect({
@@ -325,8 +357,15 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
         });
         canvas.overlayImage = guide as unknown as FabricNamespace.Image;
 
-        const objects = await enlivenDesign(f, initial.current.json, area);
+        const { objects, failed } = await enlivenDesign(f, initial.current.json, area, { placeholders: true });
         if (cancelled) return;
+        if (failed > 0) {
+          callbacks.current.onWarning?.(
+            failed === 1
+              ? "1 layer couldn't be loaded. It's kept unchanged in your design; delete it to remove it."
+              : `${failed} layers couldn't be loaded. They're kept unchanged in your design; delete them to remove them.`
+          );
+        }
         restoringRef.current = true;
         objects.forEach((obj) => {
           const d = obj as DesignObject;
@@ -369,6 +408,7 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
         canvas.on("object:rotating", refreshSelection);
         canvas.on("mouse:up", refreshSelection);
 
+        readyRef.current = true;
         const snapshot = serialize();
         if (snapshot) useEditor.getState().init({ ...snapshot, garmentColor: initial.current.color });
         refreshLayers();
@@ -376,6 +416,8 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
         callbacks.current.onReady?.();
       } catch (err) {
         if (!cancelled) {
+          // Never let a half-initialized canvas autosave over the stored design.
+          failedRef.current = true;
           setLoading(false);
           callbacks.current.onError?.(err instanceof Error ? err.message : "Could not start the editor");
         }
@@ -384,7 +426,10 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
 
     return () => {
       cancelled = true;
-      if (commitTimer.current) clearTimeout(commitTimer.current);
+      // Normally the parent already flushed (see MockupEditor); commit anything still pending.
+      if (commitTimer.current) commitNow();
+      readyRef.current = false;
+      restoreSeq.current += 1;
       canvas?.dispose();
       canvasRef.current = null;
       garmentRef.current = null;
@@ -432,12 +477,17 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
       const withCanvas = <T,>(fn: (f: Fabric, canvas: FabricNamespace.Canvas) => T): T | undefined => {
         const f = fabricRef.current;
         const canvas = canvasRef.current;
-        if (!f || !canvas) return undefined;
+        if (!f || !canvas || failedRef.current || !readyRef.current) return undefined;
         return fn(f, canvas);
       };
       const findById = (id: string) =>
         (canvasRef.current?.getObjects() as DesignObject[] | undefined)?.find((o) => o.tfId === id);
       const centerOfArea = () => ({ x: area.x + area.width / 2, y: area.y + area.height / 2 });
+      /** The active object, unless it's a placeholder (those are read-only). */
+      const editable = (canvas: FabricNamespace.Canvas) => {
+        const obj = canvas.getActiveObject();
+        return obj && !isPlaceholder(obj) ? obj : null;
+      };
       const place = (f: Fabric, canvas: FabricNamespace.Canvas, obj: DesignObject) => {
         obj.tfId = newLayerId();
         applyPrintClip(f, obj, area);
@@ -470,24 +520,30 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
         addImage: (url, name) =>
           new Promise<void>((resolve, reject) => {
             const f = fabricRef.current;
-            const canvas = canvasRef.current;
-            if (!f || !canvas) return resolve();
-            f.Image.fromURL(
-              url,
-              (img) => {
-                if (!img || !img.width || !img.height) {
+            if (!f || !canvasRef.current || failedRef.current || !readyRef.current) {
+              reject(new Error("The editor isn't ready"));
+              return;
+            }
+            // Load the element ourselves: fabric's fromURL never calls back on some errors.
+            const el = new Image();
+            if (!url.startsWith("data:") && !url.startsWith("blob:")) el.crossOrigin = "anonymous";
+            el.onerror = () => reject(new Error("This image could not be loaded"));
+            el.onload = () => {
+                const canvas = canvasRef.current;
+                if (!canvas) return reject(new Error("The editor was closed"));
+                if (!el.naturalWidth || !el.naturalHeight) {
                   reject(new Error("This image could not be loaded"));
                   return;
                 }
+                const img = new f.Image(el);
                 const { x, y } = centerOfArea();
-                const s = Math.min((area.width * 0.7) / img.width, (area.height * 0.7) / img.height);
+                const s = Math.min((area.width * 0.7) / el.naturalWidth, (area.height * 0.7) / el.naturalHeight);
                 img.set({ left: x, top: y, originX: "center", originY: "center", scaleX: s, scaleY: s });
                 (img as DesignObject).tfName = name.replace(/\.[a-z0-9]+$/i, "") || "Image";
                 place(f, canvas, img as DesignObject);
                 resolve();
-              },
-              { crossOrigin: "anonymous" }
-            );
+            };
+            el.src = url;
           }),
 
         deleteSelected: () =>
@@ -505,7 +561,7 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
 
         duplicateSelected: () =>
           withCanvas((f, canvas) => {
-            const active = canvas.getActiveObjects() as DesignObject[];
+            const active = (canvas.getActiveObjects() as DesignObject[]).filter((o) => !isPlaceholder(o));
             if (!active.length) return;
             const clones: DesignObject[] = [];
             let pending = active.length;
@@ -557,7 +613,7 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
 
         centerSelected: () =>
           withCanvas((f, canvas) => {
-            const obj = canvas.getActiveObject();
+            const obj = editable(canvas);
             if (!obj) return;
             const { x, y } = centerOfArea();
             obj.setPositionByOrigin(new f.Point(x, y), "center", "center");
@@ -569,7 +625,7 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
 
         nudgeSelected: (dx, dy) =>
           withCanvas((f, canvas) => {
-            const obj = canvas.getActiveObject();
+            const obj = editable(canvas);
             if (!obj) return;
             const c = obj.getCenterPoint();
             obj.setPositionByOrigin(new f.Point(c.x + dx, c.y + dy), "center", "center");
@@ -612,12 +668,19 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
 
         updateSelected: (patch, opts) =>
           withCanvas((f, canvas) => {
-            const obj = canvas.getActiveObject() as (FabricNamespace.IText & DesignObject) | null;
+            const obj = editable(canvas) as (FabricNamespace.IText & DesignObject) | null;
             if (!obj) return;
             const center = obj.getCenterPoint();
+            const before = obj.getBoundingRect(true, true);
+            const resized = patch.width !== undefined || patch.height !== undefined;
+            // Resizing keeps the top-left corner in place (like X/Y, it's the reference point).
+            const targetX = patch.x ?? (resized ? before.left - area.x : undefined);
+            const targetY = patch.y ?? (resized ? before.top - area.y : undefined);
             if (patch.opacity !== undefined) obj.set({ opacity: Math.min(1, Math.max(0, patch.opacity)) });
             if (patch.angle !== undefined) obj.rotate(patch.angle);
-            if (patch.scale !== undefined && patch.scale > 0) obj.scale(patch.scale / 100);
+            // Size in print-area px with the aspect ratio locked.
+            if (patch.width !== undefined && patch.width > 0 && obj.width) obj.scale(patch.width / obj.width);
+            if (patch.height !== undefined && patch.height > 0 && obj.height) obj.scale(patch.height / obj.height);
             if (patch.text !== undefined) obj.set({ text: patch.text });
             if (patch.fontKey !== undefined) {
               obj.tfFont = patch.fontKey;
@@ -628,17 +691,24 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
             if (patch.bold !== undefined) obj.set({ fontWeight: patch.bold ? "bold" : "normal" });
             if (patch.italic !== undefined) obj.set({ fontStyle: patch.italic ? "italic" : "normal" });
             if (patch.align !== undefined) obj.set({ textAlign: patch.align });
-            const x = patch.x !== undefined ? area.x + patch.x : center.x;
-            const y = patch.y !== undefined ? area.y + patch.y : center.y;
-            obj.setPositionByOrigin(new f.Point(x, y), "center", "center");
+            // Keep the center fixed while restyling/resizing.
+            obj.setPositionByOrigin(center, "center", "center");
             if ("initDimensions" in obj && typeof obj.initDimensions === "function") {
               obj.initDimensions();
               if (patch.text !== undefined || patch.fontKey !== undefined || patch.fontSize !== undefined) {
                 fitTextToArea(obj, area);
               }
-              obj.setPositionByOrigin(new f.Point(x, y), "center", "center");
+              obj.setPositionByOrigin(center, "center", "center");
             }
             obj.setCoords();
+            // X/Y are the bounding box's top-left relative to the print-area corner.
+            if (targetX !== undefined || targetY !== undefined) {
+              const box = obj.getBoundingRect(true, true);
+              const dx = targetX !== undefined ? area.x + targetX - box.left : 0;
+              const dy = targetY !== undefined ? area.y + targetY - box.top : 0;
+              obj.setPositionByOrigin(new f.Point(center.x + dx, center.y + dy), "center", "center");
+              obj.setCoords();
+            }
             canvas.requestRenderAll();
             if (opts?.commit === "now") commitNow();
             else if (opts?.commit !== "none") commitSoon(350);
@@ -657,11 +727,16 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
           }),
 
         undo: () => {
+          if (failedRef.current || !readyRef.current) return;
+          // Record a pending (debounced) edit first so undo steps back over it, not past it.
+          if (commitTimer.current) commitNow();
           const snapshot = useEditor.getState().undo();
           if (snapshot) void restore(snapshot);
         },
 
         redo: () => {
+          if (failedRef.current || !readyRef.current) return;
+          if (commitTimer.current) commitNow();
           const snapshot = useEditor.getState().redo();
           if (snapshot) void restore(snapshot);
         },
@@ -672,6 +747,12 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
         },
 
         hasSelection: () => !!canvasRef.current?.getActiveObject(),
+
+        flush: () => {
+          if (failedRef.current || !readyRef.current) return null;
+          commitNow();
+          return useEditor.getState().present;
+        },
       };
     },
     [area, commitNow, commitSoon, refreshLayers, refreshSelection, restore, serialize]
@@ -680,7 +761,7 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
   // ---- drag & drop --------------------------------------------------------
 
   const onDragOver = (e: React.DragEvent) => {
-    if (!onDropFiles || !e.dataTransfer.types.includes("Files")) return;
+    if (!onDropFiles || failedRef.current || !e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     setDragActive(true);
@@ -692,6 +773,7 @@ export const MockupCanvas = forwardRef<EditorApi, MockupCanvasProps>(function Mo
   const onDrop = (e: React.DragEvent) => {
     if (!onDropFiles) return;
     e.preventDefault();
+    if (failedRef.current) return;
     setDragActive(false);
     const files = Array.from(e.dataTransfer.files).filter(isAcceptedImage);
     if (files.length) onDropFiles(files);

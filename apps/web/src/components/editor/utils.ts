@@ -44,12 +44,29 @@ function svgSize(svgText: string): { width: number; height: number } | null {
   return null;
 }
 
+/** Approximate decoded size of a base64 data URL. */
+export function dataUrlBytes(dataUrl: string) {
+  const comma = dataUrl.indexOf(",");
+  return Math.floor(((dataUrl.length - comma - 1) * 3) / 4);
+}
+
+function hasTransparency(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const { data } = ctx.getImageData(0, 0, width, height);
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 255) return true;
+  return false;
+}
+
+/** Default upload budget: keeps demo mockups well inside the ~5 MB localStorage quota. */
+export const UPLOAD_BYTE_BUDGET = 500 * 1024;
+
 /**
  * Normalize an uploaded design file into a data URL suitable for the canvas:
- * - SVGs are rasterized to PNG (consistent sizing across browsers),
- * - large rasters are downscaled so mockups stay small enough to persist.
+ * - SVGs are rasterized (consistent sizing across browsers),
+ * - everything is re-encoded to fit `budget` bytes: PNG only when the image has
+ *   transparency and stays small, otherwise WebP (keeps alpha) or JPEG (opaque),
+ *   lowering quality and then size until it fits.
  */
-export async function prepareImageFile(file: File, maxSide = 1600): Promise<string> {
+export async function prepareImageFile(file: File, maxSide = 1600, budget = UPLOAD_BYTE_BUDGET): Promise<string> {
   const isSvg = file.type === "image/svg+xml" || /\.svg$/i.test(file.name);
   const dataUrl = await readAsDataUrl(file);
   const img = await loadImage(dataUrl);
@@ -66,17 +83,39 @@ export async function prepareImageFile(file: File, maxSide = 1600): Promise<stri
       width = 1000;
       height = 1000;
     }
-  } else if (Math.max(width, height) <= maxSide) {
-    return dataUrl;
+  } else if (Math.max(width, height) <= maxSide && file.size <= budget) {
+    return dataUrl; // already small: keep the original bytes
   }
 
-  const ratio = isSvg ? maxSide / Math.max(width, height) : Math.min(1, maxSide / Math.max(width, height));
+  // SVGs are vector: render them at the max size. Rasters are only ever downscaled.
+  let ratio = isSvg ? maxSide / Math.max(width, height) : Math.min(1, maxSide / Math.max(width, height));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(width * ratio));
-  canvas.height = Math.max(1, Math.round(height * ratio));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return dataUrl;
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const keepJpeg = !isSvg && file.type === "image/jpeg";
-  return canvas.toDataURL(keepJpeg ? "image/jpeg" : "image/png", 0.9);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("Canvas is not available in this browser");
+
+  let transparent: boolean | null = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    canvas.width = Math.max(1, Math.round(width * ratio));
+    canvas.height = Math.max(1, Math.round(height * ratio));
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    if (transparent === null) transparent = hasTransparency(ctx, canvas.width, canvas.height);
+
+    if (transparent) {
+      const png = canvas.toDataURL("image/png");
+      if (dataUrlBytes(png) <= budget) return png;
+      for (const q of [0.92, 0.85, 0.75]) {
+        const webp = canvas.toDataURL("image/webp", q);
+        // Browsers without a WebP encoder silently return PNG; only accept real WebP.
+        if (webp.startsWith("data:image/webp") && dataUrlBytes(webp) <= budget) return webp;
+      }
+    } else {
+      for (const q of [0.9, 0.82, 0.72, 0.6]) {
+        const jpeg = canvas.toDataURL("image/jpeg", q);
+        if (dataUrlBytes(jpeg) <= budget) return jpeg;
+      }
+    }
+    ratio *= 0.75;
+  }
+  throw new Error(`"${file.name}" is too detailed to store in the browser. Try a smaller image.`);
 }

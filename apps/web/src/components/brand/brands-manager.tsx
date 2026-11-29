@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Palette, Plus } from "lucide-react";
+import { AlertCircle, Palette, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   createBrand,
@@ -27,6 +27,7 @@ export function BrandsManager() {
   const [loaded, setLoaded] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<BrandView | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = () => setBrands(listBrands());
 
@@ -47,14 +48,25 @@ export function BrandsManager() {
       colors: values.colors,
       logoDataUrl: values.logoUrl,
     };
-    if (editing) updateBrand(editing.id, payload);
-    else createBrand(payload);
+    try {
+      if (editing) updateBrand(editing.id, payload);
+      else createBrand(payload);
+      setError(null);
+    } catch (err) {
+      // Usually a storage quota error from a large logo.
+      setError(err instanceof Error ? err.message : "Couldn't save this brand.");
+    }
     refresh();
   };
 
   const handleDelete = (brand: BrandView) => {
     if (!window.confirm(`Delete "${brand.name}"? Mockups using it will keep working.`)) return;
-    deleteBrand(brand.id);
+    try {
+      deleteBrand(brand.id);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't delete this brand.");
+    }
     refresh();
   };
 
@@ -72,6 +84,16 @@ export function BrandsManager() {
           New brand
         </Button>
       </div>
+
+      {error && (
+        <div className="flex items-center gap-2 rounded-lg border bg-muted px-4 py-2 text-sm" role="alert">
+          <AlertCircle className="h-4 w-4 shrink-0 text-destructive" />
+          <span className="flex-1">{error}</span>
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setError(null)} aria-label="Dismiss">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
 
       {loaded && brands.length === 0 ? (
         <div className="flex flex-col items-center rounded-xl border-2 border-dashed py-20 text-center">

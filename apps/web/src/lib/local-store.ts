@@ -2,6 +2,10 @@
  * Browser-only persistence for demo mode. Everything is stored in localStorage
  * under the `threadforge:` prefix. All functions are safe to import on the server:
  * reads return empty results and writes are no-ops when `window` is undefined.
+ *
+ * Writes throw `StorageQuotaError` / `StorageUnavailableError` with user-facing messages.
+ * Unreadable (corrupt) values are backed up under `threadforge:backup:<key>:<ts>` before
+ * they can be overwritten.
  */
 
 export type LocalMockup = {
@@ -29,26 +33,102 @@ const PREFIX = "threadforge:";
 const MOCKUPS_KEY = `${PREFIX}mockups`;
 const BRANDS_KEY = `${PREFIX}brands`;
 
-function isBrowser() {
-  return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
-}
-
-function read<T>(key: string): T[] {
-  if (!isBrowser()) return [];
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch {
-    return [];
+/** Thrown when the browser refuses a write because storage is full. */
+export class StorageQuotaError extends Error {
+  constructor(message = "Browser storage is full — remove large images or old mockups and try again.") {
+    super(message);
+    this.name = "StorageQuotaError";
   }
 }
 
+/** Thrown when localStorage can't be used (blocked cookies, private mode, corrupt data that couldn't be backed up). */
+export class StorageUnavailableError extends Error {
+  constructor(message = "Browser storage is unavailable, so changes can't be saved.") {
+    super(message);
+    this.name = "StorageUnavailableError";
+  }
+}
+
+export function isQuotaError(err: unknown) {
+  if (err instanceof StorageQuotaError) return true;
+  if (!(err instanceof DOMException)) return false;
+  return err.name === "QuotaExceededError" || err.name === "NS_ERROR_DOM_QUOTA_REACHED" || err.code === 22;
+}
+
+/** Returns localStorage, or null on the server / when access throws (SecurityError). */
+function storage(): Storage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keys whose stored value is unreadable and could not be backed up — never overwrite those. */
+const unbackedCorrupt = new Set<string>();
+/** Raw values already backed up this session (avoid a new backup on every read). */
+const backedUp = new Map<string, string>();
+
+function backupCorrupt(ls: Storage, key: string, raw: string) {
+  if (backedUp.get(key) === raw) return;
+  try {
+    const prefix = `${PREFIX}backup:${key.slice(PREFIX.length)}:`;
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i);
+      if (k?.startsWith(prefix) && ls.getItem(k) === raw) {
+        // Already backed up (e.g. by an earlier page load).
+        backedUp.set(key, raw);
+        unbackedCorrupt.delete(key);
+        return;
+      }
+    }
+    ls.setItem(`${PREFIX}backup:${key.slice(PREFIX.length)}:${Date.now()}`, raw);
+    backedUp.set(key, raw);
+    unbackedCorrupt.delete(key);
+  } catch {
+    unbackedCorrupt.add(key);
+  }
+}
+
+function read<T>(key: string): T[] {
+  const ls = storage();
+  if (!ls) return [];
+  let raw: string | null;
+  try {
+    raw = ls.getItem(key);
+  } catch {
+    return [];
+  }
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed as T[];
+  } catch {
+    // fall through: corrupt
+  }
+  // Unreadable data: keep a copy before any later write replaces it.
+  backupCorrupt(ls, key, raw);
+  return [];
+}
+
 function write<T>(key: string, items: T[]) {
-  if (!isBrowser()) return;
-  // May throw QuotaExceededError (e.g. large preview data URLs); let callers see it.
-  window.localStorage.setItem(key, JSON.stringify(items));
+  const ls = storage();
+  if (!ls) {
+    if (typeof window === "undefined") return;
+    throw new StorageUnavailableError();
+  }
+  if (unbackedCorrupt.has(key)) {
+    throw new StorageUnavailableError(
+      "Saved data in this browser is unreadable and couldn't be backed up, so it was left untouched."
+    );
+  }
+  try {
+    ls.setItem(key, JSON.stringify(items));
+  } catch (err) {
+    if (isQuotaError(err)) throw new StorageQuotaError();
+    throw new StorageUnavailableError();
+  }
 }
 
 function newId() {
@@ -109,7 +189,15 @@ export function updateMockup(
     updatedAt: patch.updatedAt ?? new Date().toISOString(),
   };
   items[index] = updated;
-  write(MOCKUPS_KEY, items);
+  try {
+    write(MOCKUPS_KEY, items);
+  } catch (err) {
+    // The preview is the most expendable data: retry without it (also frees this mockup's old preview).
+    if (!(err instanceof StorageQuotaError) || updated.previewDataUrl === null) throw err;
+    items[index] = { ...updated, previewDataUrl: null };
+    write(MOCKUPS_KEY, items);
+    return items[index];
+  }
   return updated;
 }
 

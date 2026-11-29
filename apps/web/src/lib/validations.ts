@@ -57,3 +57,16 @@ export const exportMockupSchema = z.object({
   format: z.enum(["PNG", "WEBP", "PDF"]),
   width: z.number().int().min(400).max(6000).default(2000),
 });
+
+/** ~6 MB of image data once base64-decoded. */
+export const MAX_UPLOAD_BASE64_LENGTH = 8_000_000;
+
+export const uploadSchema = z.object({
+  base64: z
+    .string()
+    .max(MAX_UPLOAD_BASE64_LENGTH, "File is too large")
+    .regex(/^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/, "Must be a base64 PNG, JPEG, WebP or SVG data URL"),
+  folder: z.enum(["designs", "logos"]).default("designs"),
+});
+
+export type UploadInput = z.infer<typeof uploadSchema>;

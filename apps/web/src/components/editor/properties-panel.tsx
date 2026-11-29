@@ -167,12 +167,16 @@ export function PropertiesPanel({ selection, onUpdate, onCenter, onDuplicate, on
       <div className="flex items-center justify-between gap-2">
         <p className="truncate text-sm font-medium">{selection.name}</p>
         <div className="flex shrink-0 items-center">
-          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onCenter} aria-label="Center in print area">
-            <Crosshair className="h-4 w-4" />
-          </Button>
-          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onDuplicate} aria-label="Duplicate">
-            <Copy className="h-4 w-4" />
-          </Button>
+          {!selection.placeholder && (
+            <>
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onCenter} aria-label="Center in print area">
+                <Crosshair className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onDuplicate} aria-label="Duplicate">
+                <Copy className="h-4 w-4" />
+              </Button>
+            </>
+          )}
           <Button
             variant="ghost"
             size="icon"
@@ -278,19 +282,27 @@ export function PropertiesPanel({ selection, onUpdate, onCenter, onDuplicate, on
         </section>
       )}
 
-      {single && (
+      {single && !selection.placeholder && (
         <section className="space-y-3">
-          <SectionTitle>Transform</SectionTitle>
+          <SectionTitle>Position &amp; size</SectionTitle>
           <div className="grid grid-cols-2 gap-3">
             <NumberField label="X" value={selection.x} suffix="px" onCommit={(x) => onUpdate({ x }, { commit: "now" })} />
             <NumberField label="Y" value={selection.y} suffix="px" onCommit={(y) => onUpdate({ y }, { commit: "now" })} />
             <NumberField
-              label="Scale"
-              value={selection.scale}
+              label="Width"
+              value={selection.width}
               min={1}
-              max={2000}
-              suffix="%"
-              onCommit={(scale) => onUpdate({ scale }, { commit: "now" })}
+              max={5000}
+              suffix="px"
+              onCommit={(width) => onUpdate({ width }, { commit: "now" })}
+            />
+            <NumberField
+              label="Height"
+              value={selection.height}
+              min={1}
+              max={5000}
+              suffix="px"
+              onCommit={(height) => onUpdate({ height }, { commit: "now" })}
             />
             <NumberField
               label="Rotation"
@@ -301,13 +313,20 @@ export function PropertiesPanel({ selection, onUpdate, onCenter, onDuplicate, on
               onCommit={(angle) => onUpdate({ angle }, { commit: "now" })}
             />
           </div>
-          <p className="font-mono text-xs text-muted-foreground">
-            {selection.width} × {selection.height} px · position from print-area corner
+          <p className="text-xs text-muted-foreground">
+            X/Y: top-left of the layer from the print-area corner. Size is in print-area px; aspect ratio stays locked.
           </p>
         </section>
       )}
 
-      {single && (
+      {selection.placeholder && (
+        <p className="text-xs text-muted-foreground">
+          This layer couldn&apos;t be loaded (its image may be missing). It&apos;s kept unchanged in your design —
+          delete it to remove it.
+        </p>
+      )}
+
+      {single && !selection.placeholder && (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <SectionTitle>Opacity</SectionTitle>

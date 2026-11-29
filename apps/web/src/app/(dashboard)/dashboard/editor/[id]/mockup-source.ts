@@ -6,7 +6,7 @@ import { IS_DEMO } from "@/lib/demo";
 import { getMockup, updateMockup } from "@/lib/local-store";
 import { getTemplate, type GarmentTemplate } from "@/lib/templates";
 import type { DesignJson } from "@/lib/export";
-import type { EditorMockup, EditorSavePayload } from "@/components/editor/mockup-editor";
+import type { EditorMockup, EditorSavePayload, EditorSaveResult } from "@/components/editor/mockup-editor";
 import { prepareImageFile } from "@/components/editor/utils";
 
 export type LoadedMockup = { mockup: EditorMockup; template: GarmentTemplate };
@@ -18,7 +18,7 @@ export type LoadResult =
 
 export interface MockupSource {
   load(id: string): Promise<LoadResult>;
-  save(id: string, payload: EditorSavePayload): Promise<void>;
+  save(id: string, payload: EditorSavePayload): Promise<EditorSaveResult | void>;
   uploadImage(file: File): Promise<string>;
 }
 
@@ -48,18 +48,15 @@ const localSource: MockupSource = {
     return resolve(m);
   },
   async save(id, payload) {
-    try {
-      const updated = updateMockup(id, {
-        canvasJson: payload.canvasJson,
-        garmentColor: payload.garmentColor,
-        ...(payload.previewDataUrl !== undefined && { previewDataUrl: payload.previewDataUrl }),
-      });
-      if (!updated) throw new Error("This mockup no longer exists");
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "QuotaExceededError") {
-        throw new Error("Browser storage is full — remove large images or old mockups");
-      }
-      throw err;
+    // Errors from local-store already carry user-facing messages (quota, unavailable storage).
+    const updated = updateMockup(id, {
+      canvasJson: payload.canvasJson,
+      garmentColor: payload.garmentColor,
+      ...(payload.previewDataUrl !== undefined && { previewDataUrl: payload.previewDataUrl }),
+    });
+    if (!updated) throw new Error("This mockup no longer exists");
+    if (payload.previewDataUrl && updated.previewDataUrl === null) {
+      return { warning: "Saved, but browser storage is nearly full, so the thumbnail was skipped." };
     }
   },
   uploadImage: (file) => prepareImageFile(file),

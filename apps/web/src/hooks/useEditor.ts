@@ -21,8 +21,36 @@ export type LayerInfo = {
 export type SaveStatus = "idle" | "unsaved" | "saving" | "saved" | "error";
 
 const HISTORY_LIMIT = 60;
+/**
+ * Snapshots embed image data URLs, so cap history by size too: ~2 bytes per
+ * UTF-16 char, 40 MB keeps memory sane even with several large images.
+ */
+const HISTORY_CHAR_BUDGET = 20_000_000;
+
+function snapshotSize(s: EditorSnapshot) {
+  return s.json.length + s.garmentColor.length;
+}
+
+/** Drop the oldest past entries (and farthest future ones) until history fits the budget. */
+function fitHistory(past: EditorSnapshot[], present: EditorSnapshot, future: EditorSnapshot[]) {
+  let p = past.slice(-HISTORY_LIMIT);
+  let f = future.slice(0, HISTORY_LIMIT);
+  let total = snapshotSize(present) + [...p, ...f].reduce((n, s) => n + snapshotSize(s), 0);
+  while (total > HISTORY_CHAR_BUDGET && (p.length || f.length)) {
+    if (p.length >= f.length) {
+      total -= snapshotSize(p[0]);
+      p = p.slice(1);
+    } else {
+      total -= snapshotSize(f[f.length - 1]);
+      f = f.slice(0, -1);
+    }
+  }
+  return { past: p, future: f };
+}
 
 interface EditorState {
+  /** Id of the mockup this store currently belongs to (guards late async writes). */
+  ownerId: string | null;
   past: EditorSnapshot[];
   present: EditorSnapshot | null;
   future: EditorSnapshot[];
@@ -39,6 +67,7 @@ interface EditorState {
 
   /** Reset history to a single initial snapshot (does not trigger autosave). */
   init: (snapshot: EditorSnapshot) => void;
+  setOwner: (id: string | null) => void;
   /** Record a new state. No-op if identical to the present one. */
   commit: (snapshot: EditorSnapshot) => void;
   /** Move back one step; returns the snapshot to restore, or null. */
@@ -55,6 +84,7 @@ interface EditorState {
 }
 
 const initialState = {
+  ownerId: null as string | null,
   past: [] as EditorSnapshot[],
   present: null as EditorSnapshot | null,
   future: [] as EditorSnapshot[],
@@ -88,9 +118,8 @@ export const useEditor = create<EditorState>()((set, get) => ({
     const { present, past, revision } = get();
     if (sameSnapshot(present, snapshot)) return;
     set({
-      past: present ? [...past, present].slice(-HISTORY_LIMIT) : past,
+      ...fitHistory(present ? [...past, present] : past, snapshot, []),
       present: snapshot,
-      future: [],
       revision: revision + 1,
       garmentColor: snapshot.garmentColor,
     });
@@ -101,9 +130,8 @@ export const useEditor = create<EditorState>()((set, get) => ({
     if (!past.length || !present) return null;
     const previous = past[past.length - 1];
     set({
-      past: past.slice(0, -1),
+      ...fitHistory(past.slice(0, -1), previous, [present, ...future]),
       present: previous,
-      future: [present, ...future].slice(0, HISTORY_LIMIT),
       revision: revision + 1,
       garmentColor: previous.garmentColor,
     });
@@ -115,15 +143,15 @@ export const useEditor = create<EditorState>()((set, get) => ({
     if (!future.length || !present) return null;
     const next = future[0];
     set({
-      past: [...past, present].slice(-HISTORY_LIMIT),
+      ...fitHistory([...past, present], next, future.slice(1)),
       present: next,
-      future: future.slice(1),
       revision: revision + 1,
       garmentColor: next.garmentColor,
     });
     return next;
   },
 
+  setOwner: (ownerId) => set({ ownerId }),
   setSaveStatus: (saveStatus) =>
     set(saveStatus === "saved" ? { saveStatus, lastSavedAt: Date.now() } : { saveStatus }),
   setLayers: (layers) => set({ layers }),

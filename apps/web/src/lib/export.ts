@@ -182,31 +182,250 @@ export function resolveFontFamily(key: string | undefined): string {
   return option.fallback;
 }
 
-type DesignObject = FabricNamespace.Object & { tfId?: string; tfName?: string; tfFont?: string };
+type DesignObject = FabricNamespace.Object & {
+  tfId?: string;
+  tfName?: string;
+  tfFont?: string;
+  /** Set on placeholders: the original JSON of a layer that failed to load. */
+  tfRaw?: Record<string, unknown>;
+};
+
+/** Extra props that must survive `toJSON` so placeholders can be swapped back. */
+export const SERIALIZE_PROPS = [...CUSTOM_PROPS, "tfRaw"] as const;
+
+const PLACEHOLDER_STROKE = "#A1A1AA";
+
+function num(v: unknown, fallback: number) {
+  return typeof v === "number" && Number.isFinite(v) ? v : fallback;
+}
+
+/**
+ * Stand-in for a layer that couldn't be loaded (e.g. an image whose src is
+ * gone). It keeps the original JSON in `tfRaw` so saving never drops data,
+ * shows where the layer was, and can only be deleted deliberately.
+ */
+function createPlaceholder(f: Fabric, raw: Record<string, unknown>): DesignObject {
+  const rect = new f.Rect({
+    left: num(raw.left, 0),
+    top: num(raw.top, 0),
+    width: Math.max(1, num(raw.width, 100)),
+    height: Math.max(1, num(raw.height, 100)),
+    scaleX: num(raw.scaleX, 1),
+    scaleY: num(raw.scaleY, 1),
+    angle: num(raw.angle, 0),
+    originX: (raw.originX as string) ?? "left",
+    originY: (raw.originY as string) ?? "top",
+    fill: "rgba(113, 113, 122, 0.10)",
+    stroke: PLACEHOLDER_STROKE,
+    strokeWidth: 1.5,
+    strokeDashArray: [6, 6],
+    strokeUniform: true,
+    visible: raw.visible !== false,
+    lockMovementX: true,
+    lockMovementY: true,
+    lockScalingX: true,
+    lockScalingY: true,
+    lockRotation: true,
+    hasControls: false,
+  }) as DesignObject;
+  rect.tfId = typeof raw.tfId === "string" ? raw.tfId : undefined;
+  rect.tfName = `${typeof raw.tfName === "string" && raw.tfName ? raw.tfName : "Layer"} (couldn't load)`;
+  rect.tfRaw = raw;
+  return rect;
+}
+
+export function isPlaceholder(obj: FabricNamespace.Object) {
+  return !!(obj as DesignObject).tfRaw;
+}
+
+/** Swap placeholders back to their original JSON after `canvas.toJSON(SERIALIZE_PROPS)`. */
+export function restorePlaceholders(objects: unknown[]): unknown[] {
+  return objects.map((o) =>
+    o && typeof o === "object" && "tfRaw" in o && (o as { tfRaw?: unknown }).tfRaw
+      ? (o as { tfRaw: unknown }).tfRaw
+      : o
+  );
+}
+
+function enlivenOne(f: Fabric, raw: unknown): Promise<DesignObject | null> {
+  return new Promise((resolve) => {
+    try {
+      f.util.enlivenObjects([raw], (out: DesignObject[]) => resolve(out[0] ?? null), "");
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export type EnlivenResult = { objects: DesignObject[]; failed: number };
 
 /**
  * Turn serialized design JSON into Fabric objects, re-resolving fonts and
  * re-applying the print-area clip (so restores are correct even if the
  * template's design area changed).
+ *
+ * Fabric silently drops objects that fail to load; we enliven one by one so
+ * failures are detected. With `placeholders` (the editor), failed layers are
+ * kept as placeholders carrying their raw JSON; otherwise (exports) skipped.
  */
-export function enlivenDesign(f: Fabric, json: DesignJson | null | undefined, area: DesignArea): Promise<DesignObject[]> {
-  const objects = Array.isArray(json?.objects) ? json.objects : [];
-  if (!objects.length) return Promise.resolve([]);
-  return new Promise((resolve) => {
-    f.util.enlivenObjects(
-      objects,
-      (enlivened: DesignObject[]) => {
-        for (const obj of enlivened) {
-          if (obj.tfFont && "fontFamily" in obj) {
-            (obj as FabricNamespace.IText).set("fontFamily", resolveFontFamily(obj.tfFont));
-          }
-          applyPrintClip(f, obj, area);
-        }
-        resolve(enlivened);
-      },
-      ""
-    );
+export async function enlivenDesign(
+  f: Fabric,
+  json: DesignJson | null | undefined,
+  area: DesignArea,
+  opts: { placeholders?: boolean } = {}
+): Promise<EnlivenResult> {
+  const raws = Array.isArray(json?.objects) ? json.objects : [];
+  const loaded = await Promise.all(raws.map((raw) => enlivenOne(f, raw)));
+  const objects: DesignObject[] = [];
+  let failed = 0;
+  loaded.forEach((obj, i) => {
+    const raw = raws[i];
+    if (!obj) {
+      failed += 1;
+      if (opts.placeholders && raw && typeof raw === "object") {
+        const ph = createPlaceholder(f, raw as Record<string, unknown>);
+        applyPrintClip(f, ph, area);
+        objects.push(ph);
+      }
+      return;
+    }
+    if (obj.tfFont && "fontFamily" in obj) {
+      (obj as FabricNamespace.IText).set("fontFamily", resolveFontFamily(obj.tfFont));
+    }
+    applyPrintClip(f, obj, area);
+    objects.push(obj);
   });
+  return { objects, failed };
+}
+
+// ---------------------------------------------------------------------------
+// Print shading ("ink sits in the fabric")
+// ---------------------------------------------------------------------------
+
+/** Opacity of the garment's own shading multiplied over the design. */
+export const PRINT_SHADING_STRENGTH = 0.6;
+/**
+ * The garment art's folds are drawn very softly (5–15% darkening), which reads
+ * on bare fabric but disappears on ink; amplify the deviation from white.
+ */
+export const PRINT_SHADING_CONTRAST = 4;
+
+const shadingCache = new Map<string, Promise<HTMLCanvasElement>>();
+
+/**
+ * Grayscale luminance map of the untinted garment, normalized so the
+ * brightest fabric in the print area is pure white: flat fabric leaves the
+ * design untouched, folds/seams/grain darken it.
+ */
+export function createShadingMap(template: RenderTemplate, resolution: number): Promise<HTMLCanvasElement> {
+  const key = `${template.imageUrl}@${resolution}`;
+  let cached = shadingCache.get(key);
+  if (!cached) {
+    cached = rasterizeGarment(template, resolution).then((src) => {
+      const out = document.createElement("canvas");
+      out.width = src.width;
+      out.height = src.height;
+      const ctx = out.getContext("2d", { willReadFrequently: true });
+      if (!ctx) throw new Error("Canvas 2D context unavailable");
+      ctx.drawImage(src, 0, 0);
+      const img = ctx.getImageData(0, 0, out.width, out.height);
+      const d = img.data;
+      const lum = (i: number) => 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      // Brightest opaque pixel inside the print area.
+      const a = template.designArea;
+      const x0 = Math.max(0, Math.floor(a.x * resolution));
+      const y0 = Math.max(0, Math.floor(a.y * resolution));
+      const x1 = Math.min(out.width, Math.ceil((a.x + a.width) * resolution));
+      const y1 = Math.min(out.height, Math.ceil((a.y + a.height) * resolution));
+      let max = 1;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * out.width + x) * 4;
+          if (d[i + 3] > 200) max = Math.max(max, lum(i));
+        }
+      }
+      const k = 255 / max;
+      for (let i = 0; i < d.length; i += 4) {
+        // Transparent pixels become white (a no-op under multiply).
+        const alpha = d[i + 3] / 255;
+        const normalized = Math.min(255, lum(i) * k);
+        const shaded = Math.max(0, 255 - (255 - normalized) * PRINT_SHADING_CONTRAST);
+        const v = shaded * alpha + 255 * (1 - alpha);
+        d[i] = d[i + 1] = d[i + 2] = v;
+        d[i + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      return out;
+    });
+    cached.catch(() => shadingCache.delete(key));
+    shadingCache.set(key, cached);
+  }
+  return cached;
+}
+
+type RenderObjects = (ctx: CanvasRenderingContext2D, objects: FabricNamespace.Object[]) => void;
+
+/**
+ * Make `canvas` render its design layers through the garment's shading:
+ * layers are drawn into an offscreen buffer, the shading map (masked to the
+ * layers' own alpha) is multiplied over them, and the result is composited
+ * onto the canvas. Bare fabric is never touched, so there's no visible box.
+ * Nothing is added to the object stack, so it never appears in canvasJson.
+ */
+export function installPrintShading(
+  canvas: FabricNamespace.StaticCanvas,
+  map: HTMLCanvasElement,
+  template: RenderTemplate,
+  strength = PRINT_SHADING_STRENGTH
+) {
+  const target = canvas as unknown as { _renderObjects: RenderObjects };
+  const original = target._renderObjects.bind(canvas);
+  const layer = document.createElement("canvas");
+  const mask = document.createElement("canvas");
+
+  target._renderObjects = (ctx, objects) => {
+    const lctx = layer.getContext("2d");
+    const mctx = mask.getContext("2d");
+    if (!objects.length || strength <= 0 || !lctx || !mctx) return original(ctx, objects);
+    const { width, height } = ctx.canvas;
+    for (const c of [layer, mask]) {
+      if (c.width !== width) c.width = width;
+      if (c.height !== height) c.height = height;
+    }
+    const m = ctx.getTransform();
+
+    // 1. Design layers alone.
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
+    lctx.globalCompositeOperation = "source-over";
+    lctx.globalAlpha = 1;
+    lctx.clearRect(0, 0, width, height);
+    lctx.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+    lctx.setTransform(m);
+    original(lctx, objects);
+
+    // 2. Shading map, cut to the design's alpha.
+    mctx.setTransform(1, 0, 0, 1, 0, 0);
+    mctx.globalCompositeOperation = "source-over";
+    mctx.clearRect(0, 0, width, height);
+    mctx.setTransform(m);
+    mctx.drawImage(map, 0, 0, template.width, template.height);
+    mctx.setTransform(1, 0, 0, 1, 0, 0);
+    mctx.globalCompositeOperation = "destination-in";
+    mctx.drawImage(layer, 0, 0);
+
+    // 3. Multiply it into the design.
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
+    lctx.globalCompositeOperation = "multiply";
+    lctx.globalAlpha = strength;
+    lctx.drawImage(mask, 0, 0);
+    lctx.globalCompositeOperation = "source-over";
+    lctx.globalAlpha = 1;
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(layer, 0, 0);
+    ctx.restore();
+  };
 }
 
 async function fontsReady() {
@@ -277,7 +496,9 @@ async function createRenderer(opts: Omit<RenderOptions, "garmentColor">): Promis
   const garment = await createGarmentImage(f, template, "#FFFFFF", resolution);
   canvas.setBackgroundImage(garment, () => undefined);
 
-  const objects = await enlivenDesign(f, opts.design, template.designArea);
+  installPrintShading(canvas, await createShadingMap(template, resolution), template);
+
+  const { objects } = await enlivenDesign(f, opts.design, template.designArea);
   objects.forEach((obj) => canvas.add(obj));
 
   return {

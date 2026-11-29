@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useEditor } from "@/hooks/useEditor";
+import { useEditor, type EditorSnapshot } from "@/hooks/useEditor";
 import {
   downloadBlob,
   exportFileName,
@@ -24,6 +24,9 @@ import { EditorToolbar } from "./toolbar";
 import { isAcceptedImage, isTypingTarget } from "./utils";
 
 const AUTOSAVE_DELAY = 800;
+
+/** Bumped whenever an editor mounts; late background writes from a closed editor check it. */
+let editorSessionToken = 0;
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 export type EditorSavePayload = {
@@ -32,6 +35,9 @@ export type EditorSavePayload = {
   /** Small rendered preview; undefined when it could not be generated this time. */
   previewDataUrl?: string;
 };
+
+/** Optional feedback from the store, e.g. "saved, but the preview was skipped". */
+export type EditorSaveResult = { warning?: string };
 
 export type EditorMockup = {
   id: string;
@@ -46,7 +52,7 @@ interface MockupEditorProps {
   colors: GarmentColor[];
   backHref: string;
   /** Persist the design. Side effects (storage / network) live with the caller. */
-  onSave: (payload: EditorSavePayload) => Promise<void>;
+  onSave: (payload: EditorSavePayload) => Promise<EditorSaveResult | void>;
   /** Turn an uploaded file into a URL the canvas can load (data URL, CDN URL…). */
   onUploadImage: (file: File) => Promise<string>;
 }
@@ -59,6 +65,8 @@ export function MockupEditor({ mockup, template, colors, backHref, onSave, onUpl
   const [exportOpen, setExportOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The canvas failed to start: read-only, nothing may be saved over the stored design. */
+  const [failed, setFailed] = useState(false);
   const garmentColor = useEditor((s) => s.garmentColor);
 
   const api = () => apiRef.current;
@@ -66,6 +74,7 @@ export function MockupEditor({ mockup, template, colors, backHref, onSave, onUpl
   // Fresh store per editor instance.
   useEffect(() => {
     useEditor.getState().reset();
+    useEditor.getState().setOwner(mockup.id);
     useEditor.getState().setGarmentColor(mockup.garmentColor);
     return () => useEditor.getState().reset();
   }, [mockup.id, mockup.garmentColor]);
@@ -77,9 +86,16 @@ export function MockupEditor({ mockup, template, colors, backHref, onSave, onUpl
   const saving = useRef(false);
   const pending = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(false);
+  /** The last snapshot known to be persisted (initial load counts). */
+  const savedSnapshot = useRef<EditorSnapshot | null>(null);
+
+  /** Store state is only ours while mounted and owned by this mockup. */
+  const ownsStore = useCallback(() => mounted.current && useEditor.getState().ownerId === mockup.id, [mockup.id]);
 
   const save = useCallback(
     async (withPreview = true) => {
+      if (!ownsStore()) return;
       const present = useEditor.getState().present;
       if (!present) return;
       if (saving.current) {
@@ -102,25 +118,35 @@ export function MockupEditor({ mockup, template, colors, backHref, onSave, onUpl
             previewDataUrl = undefined;
           }
         }
-        await saveRef.current({ canvasJson, garmentColor: present.garmentColor, previewDataUrl });
+        // Unmounted while rendering: the unmount flush already wrote the latest state.
+        if (!ownsStore()) return;
+        const result = await saveRef.current({ canvasJson, garmentColor: present.garmentColor, previewDataUrl });
+        savedSnapshot.current = present;
+        if (!ownsStore()) return;
+        if (result?.warning) setNotice(result.warning);
         const latest = useEditor.getState().present;
         useEditor.getState().setSaveStatus(latest === present ? "saved" : "unsaved");
       } catch (err) {
+        if (!ownsStore()) return;
         useEditor.getState().setSaveStatus("error");
         setNotice(err instanceof Error ? `Couldn't save: ${err.message}` : "Couldn't save your changes");
       } finally {
         saving.current = false;
         if (pending.current) {
           pending.current = false;
-          void save(withPreview);
+          if (ownsStore()) void save(withPreview);
         }
       }
     },
-    [template]
+    [template, ownsStore]
   );
 
   useEffect(() => {
     return useEditor.subscribe((state, prev) => {
+      if (state.revision === 0 && state.present && state.present !== prev.present) {
+        savedSnapshot.current = state.present; // freshly loaded design
+        return;
+      }
       if (state.revision === prev.revision || state.revision === 0) return;
       useEditor.getState().setSaveStatus("unsaved");
       if (timer.current) clearTimeout(timer.current);
@@ -128,25 +154,63 @@ export function MockupEditor({ mockup, template, colors, backHref, onSave, onUpl
     });
   }, [save]);
 
-  // Flush pending changes when leaving the page.
+  // Warn before closing the tab with unsaved (or failed) changes.
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const status = useEditor.getState().saveStatus;
-      if (status === "unsaved" || status === "saving") {
+      if (status === "unsaved" || status === "saving" || status === "error") {
         e.preventDefault();
         e.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
+
+  /*
+   * Flush on unmount (in-app navigation). A layout-effect cleanup runs during
+   * the commit's mutation phase — before any passive cleanup (store reset,
+   * canvas dispose) — so the canvas is still alive and the store still ours.
+   * The final write uses the captured snapshot directly and runs synchronously
+   * for local storage; a preview refresh follows in the background.
+   */
+  useLayoutEffect(() => {
+    mounted.current = true;
+    const editor = apiRef.current;
+    const saveFn = saveRef;
     return () => {
-      window.removeEventListener("beforeunload", onBeforeUnload);
+      const snapshot = editor?.flush() ?? null;
+      const owned = useEditor.getState().ownerId === mockup.id;
+      mounted.current = false;
       if (timer.current) {
         clearTimeout(timer.current);
         timer.current = null;
-        if (useEditor.getState().saveStatus === "unsaved") void save(false);
       }
+      if (!snapshot || !owned || snapshot === savedSnapshot.current) return;
+      const canvasJson = JSON.parse(snapshot.json) as DesignJson;
+      const write = saveFn.current;
+      void Promise.resolve(write({ canvasJson, garmentColor: snapshot.garmentColor })).then(
+        async () => {
+          savedSnapshot.current = snapshot;
+          const token = ++editorSessionToken;
+          const previewDataUrl = await renderPreviewDataUrl({
+            template,
+            garmentColor: snapshot.garmentColor,
+            design: canvasJson,
+          }).catch(() => undefined);
+          // Only if no editor opened since: never overwrite a newer session's state.
+          if (previewDataUrl && token === editorSessionToken) {
+            await write({ canvasJson, garmentColor: snapshot.garmentColor, previewDataUrl });
+          }
+        },
+        () => undefined
+      );
     };
-  }, [save]);
+  }, [mockup.id, template]);
+
+  useEffect(() => {
+    editorSessionToken += 1;
+  }, []);
 
   // ---- uploads ------------------------------------------------------------
 
@@ -291,6 +355,7 @@ export function MockupEditor({ mockup, template, colors, backHref, onSave, onUpl
           <aside className="hidden w-60 shrink-0 border-r bg-card md:block" aria-label="Layers">
             <LayersPanel
               uploading={uploading}
+              disabled={failed || !ready}
               onAddText={() => api()?.addText()}
               onAddFiles={addFiles}
               onSelect={(id) => api()?.selectLayer(id)}
@@ -307,9 +372,13 @@ export function MockupEditor({ mockup, template, colors, backHref, onSave, onUpl
               initialColor={mockup.garmentColor}
               zoomFactor={zoomFactor}
               onReady={() => setReady(true)}
-              onError={(message) => setNotice(message)}
+              onError={(message) => {
+                setFailed(true);
+                setNotice(`The editor couldn't start (${message}). Your saved design was left untouched.`);
+              }}
+              onWarning={setNotice}
               onSelectionChange={setSelection}
-              onDropFiles={addFiles}
+              onDropFiles={failed ? undefined : addFiles}
             />
           </div>
 
