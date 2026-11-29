@@ -11,18 +11,39 @@ export const createBrandSchema = z.object({
     .default([]),
 });
 
-export const createMockupSchema = z.object({
-  name: z.string().min(1).max(128),
-  templateId: z.string().cuid(),
-  brandId: z.string().cuid().optional(),
-  canvasJson: z.record(z.unknown()),
+const hexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Must be a 6-digit hex color");
+
+/** Fabric.js `canvas.toJSON()` output. */
+const canvasJson = z.record(z.unknown());
+
+export const createMockupSchema = z
+  .object({
+    name: z.string().min(1).max(128),
+    /** DB template id… */
+    templateId: z.string().cuid().optional(),
+    /** …or template slug (matches `TEMPLATES` in src/lib/templates.ts). */
+    templateSlug: z.string().min(1).max(128).optional(),
+    brandId: z.string().cuid().optional(),
+    garmentColor: hexColor.default("#FFFFFF"),
+    canvasJson: canvasJson.default({}),
+  })
+  .refine((d) => d.templateId || d.templateSlug, {
+    message: "templateId or templateSlug is required",
+    path: ["templateId"],
+  });
+
+/** PATCH /api/mockups/[id] — all fields optional. */
+export const updateMockupSchema = z.object({
+  name: z.string().min(1).max(128).optional(),
+  canvasJson: canvasJson.optional(),
+  garmentColor: hexColor.optional(),
+  previewUrl: z.string().url().nullable().optional(),
+  brandId: z.string().cuid().nullable().optional(),
+  status: z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]).optional(),
 });
 
-export const updateMockupSchema = createMockupSchema.partial().extend({
-  id: z.string().cuid(),
-  status: z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]).optional(),
-  previewUrl: z.string().url().optional(),
-});
+export type CreateMockupInput = z.infer<typeof createMockupSchema>;
+export type UpdateMockupInput = z.infer<typeof updateMockupSchema>;
 
 export const createCollectionSchema = z.object({
   name: z.string().min(1).max(128),

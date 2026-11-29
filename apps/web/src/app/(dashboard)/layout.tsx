@@ -1,53 +1,40 @@
 import { auth } from "@clerk/nextjs/server";
+import { UserButton } from "@clerk/nextjs";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { UserButton } from "@clerk/nextjs";
-import { Layers, Image, Folder, Palette, Settings } from "lucide-react";
-import { cn } from "@/lib/utils";
-
-const nav = [
-  { href: "/dashboard/mockups", label: "Mockups", icon: Image },
-  { href: "/dashboard/collections", label: "Collections", icon: Folder },
-  { href: "/dashboard/brands", label: "Brands", icon: Palette },
-  { href: "/dashboard/settings", label: "Settings", icon: Settings },
-];
+import { Layers } from "lucide-react";
+import { IS_DEMO } from "@/lib/demo";
+import { SidebarNav } from "@/components/shared/sidebar-nav";
+import { DashboardMain } from "@/components/shared/dashboard-main";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { userId } = await auth();
-  if (!userId) redirect("/sign-in");
+  if (!IS_DEMO) {
+    const { userId } = await auth();
+    if (!userId) redirect("/sign-in");
+  }
 
   return (
     <div className="flex min-h-screen">
       {/* Sidebar */}
-      <aside className="flex w-56 flex-col border-r bg-card">
-        <div className="flex h-14 items-center gap-2 border-b px-4">
+      <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col border-r bg-card">
+        <Link href="/" className="flex h-14 items-center gap-2 border-b px-4">
           <Layers className="h-5 w-5" />
           <span className="font-semibold tracking-tight">ThreadForge</span>
-        </div>
-        <nav className="flex-1 space-y-1 p-2">
-          {nav.map(({ href, label, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className={cn(
-                "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                "text-muted-foreground hover:bg-muted hover:text-foreground"
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-            </Link>
-          ))}
-        </nav>
+        </Link>
+        <SidebarNav />
         <div className="border-t p-3">
-          <UserButton afterSignOutUrl="/" />
+          {IS_DEMO ? (
+            <span className="inline-flex rounded-lg border bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+              Demo mode — data stays in your browser
+            </span>
+          ) : (
+            <UserButton afterSignOutUrl="/" />
+          )}
         </div>
       </aside>
 
       {/* Main */}
-      <main className="flex-1 overflow-auto">
-        <div className="mx-auto max-w-7xl p-6">{children}</div>
-      </main>
+      <DashboardMain>{children}</DashboardMain>
     </div>
   );
 }

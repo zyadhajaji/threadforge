@@ -1,15 +1,16 @@
-import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { IS_DEMO } from "@/lib/demo";
+import { demoModeResponse, getCurrentDbUser, notFound, unauthorized } from "@/lib/api";
 import { createBrandSchema } from "@/lib/validations";
 import { slugify } from "@/lib/utils";
 
 export async function GET() {
-  const { userId } = await auth();
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (IS_DEMO) return demoModeResponse();
 
-  const user = await db.user.findUnique({ where: { clerkId: userId } });
-  if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+  const { userId, user } = await getCurrentDbUser();
+  if (!userId) return unauthorized();
+  if (!user) return notFound("User not found");
 
   const brands = await db.brand.findMany({
     where: { userId: user.id },
@@ -21,16 +22,16 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (IS_DEMO) return demoModeResponse();
 
-  const user = await db.user.findUnique({ where: { clerkId: userId } });
-  if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+  const { userId, user } = await getCurrentDbUser();
+  if (!userId) return unauthorized();
+  if (!user) return notFound("User not found");
 
-  const body = await req.json();
+  const body: unknown = await req.json().catch(() => null);
   const parsed = createBrandSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
+    return NextResponse.json({ success: false, error: parsed.error.flatten() }, { status: 422 });
   }
 
   const slug = slugify(parsed.data.name);
