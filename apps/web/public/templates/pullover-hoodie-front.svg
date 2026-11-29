@@ -6,7 +6,7 @@
 <filter id="tf-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
 <filter id="tf-soft2" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
 <filter id="tf-soft3" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3"/></filter>
-<filter id="tf-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="7"/><feColorMatrix type="matrix" values="0 0 0 0 .1  0 0 0 0 .1  0 0 0 0 .12  0 0 0 .5 -.2"/></filter>
+<filter id="tf-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="7"/><feColorMatrix type="matrix" values="0 0 0 0 .1  0 0 0 0 .1  0 0 0 0 .12  0 0 0 .28 -.14"/></filter>
 <clipPath id="tf-body"><path d="M392,200 C330,206,270,222,222,248 C175,400,118,700,88,986 L206,1014 C222,860,250,680,264,522 C262,760,258,920,256,1062 L256,1090 C300,1096,440,1099,500,1099 C560,1099 700,1096 744,1090 L744,1062 C742,920 738,760 736,522 C750,680 778,860 794,1014 L912,986 C882,700 825,400 778,248 C730,222 670,206 608,200 C590,262 545,302 500,302 C455,302 410,262 392,200 Z"/></clipPath>
 </defs>
 <g transform="translate(0,50)">

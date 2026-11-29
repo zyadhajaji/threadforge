@@ -36,6 +36,14 @@ export async function POST(req: Request) {
 
   const slug = slugify(parsed.data.name);
 
+  const existing = await db.brand.findFirst({ where: { userId: user.id, slug }, select: { id: true } });
+  if (existing) {
+    return NextResponse.json(
+      { success: false, error: "You already have a brand with this name" },
+      { status: 409 }
+    );
+  }
+
   const brand = await db.brand.create({
     data: { ...parsed.data, userId: user.id, slug },
   });

@@ -6,7 +6,7 @@
 <filter id="tf-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
 <filter id="tf-soft2" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
 <filter id="tf-soft3" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3"/></filter>
-<filter id="tf-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="7"/><feColorMatrix type="matrix" values="0 0 0 0 .1  0 0 0 0 .1  0 0 0 0 .12  0 0 0 .5 -.2"/></filter>
+<filter id="tf-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="7"/><feColorMatrix type="matrix" values="0 0 0 0 .1  0 0 0 0 .1  0 0 0 0 .12  0 0 0 .28 -.14"/></filter>
 <clipPath id="tf-body"><path d="M200,392 L800,392 L812,1108 Q812,1116 804,1116 L196,1116 Q188,1116 188,1108 Z"/></clipPath>
 <pattern id="tf-weave" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0,.5 H8 M.5,0 V8" stroke="#1c1c24" stroke-opacity=".05" stroke-width="1"/></pattern></defs>
 <g transform="translate(0,-23)">

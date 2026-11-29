@@ -2,11 +2,7 @@
 
 <h1>ThreadForge</h1>
 
-<p><strong>Open-source clothing brand mockup platform built with Next.js 14</strong></p>
-
-<p>
-  Generate photorealistic garment mockups, manage your brand kit, build lookbooks, and export print-ready assets — without Photoshop.
-</p>
+<p><strong>An open-source mockup editor for clothing brands.<br />Put your design on a garment, try every colorway, export the lot. In the browser, no accounts.</strong></p>
 
 <p>
   <a href="https://github.com/zyadhajaji/threadforge/actions/workflows/ci.yml">
@@ -15,240 +11,162 @@
   <img src="https://img.shields.io/badge/Next.js-14-black?logo=next.js" alt="Next.js 14" />
   <img src="https://img.shields.io/badge/TypeScript-5-blue?logo=typescript" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-3-38bdf8?logo=tailwindcss" alt="Tailwind CSS" />
-  <img src="https://img.shields.io/badge/Prisma-5-2D3748?logo=prisma" alt="Prisma" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" />
 </p>
 
-<p>
-  <a href="#-demo">Demo</a> ·
-  <a href="#-features">Features</a> ·
-  <a href="#-tech-stack">Stack</a> ·
-  <a href="#-getting-started">Quick Start</a> ·
-  <a href="#-roadmap">Roadmap</a>
-</p>
+<img src="docs/images/demo.gif" alt="ThreadForge editor: add a design, switch garment colors, open the export dialog" width="860" />
 
 </div>
 
----
-
-## What is ThreadForge?
-
-ThreadForge is a **full-stack SaaS boilerplate** for building clothing brand mockup tools. It ships with a Fabric.js canvas editor, multi-brand management, Stripe subscriptions, Cloudinary image storage, and Clerk authentication — all wired together and ready to deploy to Vercel.
-
-**Built for:**
-- 🧢 Streetwear and clothing brands that need fast, clean mockups
-- 🛍️ Print-on-demand sellers (Printful, Printify, etc.)
-- 🏷️ Fashion startups building their first lookbook
-- 👩‍💻 Developers who want a production-ready Next.js SaaS starter with Stripe + Prisma
+> The brand in every screenshot and in the GIF, **Low Tide Club**, is a fictional demo brand. The logo and graphic were made for this repo.
 
 ---
 
-## Demo
+## Try it in 30 seconds
 
-> Screenshots and live demo coming soon. Star the repo to get notified.
+```bash
+git clone https://github.com/zyadhajaji/threadforge.git
+cd threadforge/apps/web
+npm install
+npm run dev
+```
 
-<!-- Add screenshots here once the UI is built out:
-![ThreadForge mockup editor](docs/editor-screenshot.png)
-![ThreadForge brand kit](docs/brand-kit-screenshot.png)
-![ThreadForge template gallery](docs/template-gallery-screenshot.png)
--->
+Open [http://localhost:3000/dashboard/mockups](http://localhost:3000/dashboard/mockups). There is nothing to configure. With no `.env.local`, ThreadForge starts in **demo mode**: no sign-in, no database, and everything you make is stored in your browser's `localStorage`.
+
+Requires Node.js 20+.
+
+---
+
+## Screenshots
+
+**Editor.** Image and text layers are clipped to the garment's print area; the garment recolors live.
+
+<img src="docs/images/editor.png" alt="The ThreadForge editor with a streetwear graphic on a forest green oversized tee" />
+
+**Mockups.** Every mockup gets a preview thumbnail, saved automatically as you edit.
+
+<img src="docs/images/mockups.png" alt="Grid of eight mockups on different garments and colors" />
+
+**New mockup.** Pick one of 8 garment templates and one of 10 colors.
+
+<img src="docs/images/new-mockup.png" alt="New mockup dialog with the garment template picker and color swatches" />
+
+**All colorways in one export.** One design, every garment color, downloaded as a zip of PNGs (shown here as a contact sheet of the exported files).
+
+<img src="docs/images/colorways.png" alt="Eight exported colorways of the same tee design" />
+
+**Brand kits.** A logo and a color palette per label.
+
+<img src="docs/images/brands.png" alt="Brands page with two brand kits showing logos and color palettes" />
 
 ---
 
 ## Features
 
-### Mockup Editor
-- Drag-and-drop design placement on 100+ garment templates (t-shirts, hoodies, hats, joggers, jackets, and more)
-- Fabric.js canvas with text, image, layer, and transform controls
-- Real-time preview with photorealistic clothing templates
-- Canvas state saved as JSON — restore and re-edit anytime
+What works today, in demo mode:
 
-### Brand Kit Management
-- Create unlimited brands under one account (Pro/Studio plans)
-- Store logos, hex color palettes, and font choices per brand
-- One-click brand switching when creating mockups
+- **Mockup editor** (Fabric.js 5): upload PNG, JPG or SVG designs, or add text (6 fonts, size, bold/italic, alignment, color). Move, scale, rotate, set opacity, reorder and hide layers, duplicate, delete.
+- **Print-area clipping.** Designs are clipped to each template's print area, so they stay where a printer would put them.
+- **Garment recolor** with 10 colors; fabric shading is preserved.
+- **Undo / redo**, zoom, and **autosave**. Reopen a mockup and your canvas is restored.
+- **Export** the current mockup as PNG or WebP at 1x, 2x or 3x, or use **Export all colorways** to download every selected garment color as a zip.
+- **8 garment templates:** classic tee (front, back), oversized tee, pullover hoodie, crewneck sweatshirt, long sleeve tee, tank top, tote bag. They are original vector illustrations, not photos.
+- **Brand kits:** name, description, logo and color palette per brand; assign a mockup to a brand.
 
-### Collections & Lookbooks
-- Group mockups into seasonal drops or lookbook collections
-- Shareable collection pages for buyers and wholesale clients
-- Custom cover image per collection
-
-### Export & Asset Delivery
-- Export PNG, WebP, or PDF at any resolution (up to 6000px)
-- Export history tracked per mockup
-- Optimized URLs via Cloudinary CDN
-
-### Subscriptions & Gating
-- Free / Pro / Studio tiers via Stripe Checkout
-- Per-plan limits on mockups, brands, and exports
-- Stripe webhook handler for real-time subscription sync
+Written but **needs your keys** (full-stack mode, see below): Clerk auth, Postgres via Prisma, Cloudinary uploads, a Stripe webhook handler. This path is **untested** end to end.
 
 ---
 
-## Tech Stack
+## Use it as a SaaS starter
 
-| Layer | Technology | Why |
-|---|---|---|
-| Framework | **Next.js 14** (App Router) | Server components, streaming, file-based routing |
-| Language | **TypeScript 5** | End-to-end type safety |
-| Styling | **Tailwind CSS + shadcn/ui** | Utility-first + accessible headless components |
-| Canvas | **Fabric.js 5** | Mature, flexible HTML5 canvas for mockup editing |
-| ORM | **Prisma 5** | Type-safe PostgreSQL queries + migrations |
-| Database | **PostgreSQL** | Relational, works with Neon / Supabase / Railway |
-| Auth | **Clerk** | Drop-in auth with social login, orgs, webhooks |
-| Storage | **Cloudinary** | Image upload, CDN, and on-the-fly transforms |
-| Payments | **Stripe** | Checkout, webhooks, subscription management |
-| Email | **Resend** | Transactional email with React templates |
-| Deployment | **Vercel** | Zero-config Next.js deployment |
-| State | **Zustand** | Lightweight client state for the canvas editor |
-| Validation | **Zod** | Runtime schema validation for all API inputs |
-
----
-
-## Project Structure
-
-```
-threadforge/
-├── CLAUDE.md                    # AI agent context (Claude Code / design tools)
-├── .env.example                 # All required env vars with descriptions
-├── .github/
-│   ├── workflows/ci.yml         # Lint + typecheck + build on every push
-│   └── ISSUE_TEMPLATE/
-└── apps/
-    └── web/                     # Next.js 14 application
-        ├── prisma/
-        │   ├── schema.prisma    # Full data model
-        │   └── seed.ts          # Garment template rows
-        └── src/
-            ├── app/
-            │   ├── (auth)/          # Clerk sign-in / sign-up
-            │   ├── (dashboard)/     # Authenticated app
-            │   │   ├── mockups/     # Mockup grid
-            │   │   ├── brands/      # Brand kit management
-            │   │   ├── collections/ # Lookbooks
-            │   │   ├── editor/      # Canvas editor
-            │   │   └── settings/    # Account + billing
-            │   ├── (marketing)/     # Landing page, pricing
-            │   └── api/             # REST endpoints + Stripe webhooks
-            ├── components/
-            │   ├── ui/              # shadcn/ui primitives
-            │   ├── editor/          # Fabric.js canvas + toolbar
-            │   ├── mockup/          # MockupCard, MockupGrid
-            │   ├── brand/           # BrandKit, ColorPalette
-            │   ├── template/        # TemplateGallery (filterable by category)
-            │   └── shared/          # UploadZone, Sidebar, Navbar
-            └── lib/
-                ├── db.ts            # Prisma singleton
-                ├── cloudinary.ts    # Upload + URL helpers
-                ├── stripe.ts        # Stripe client + plan definitions
-                ├── validations.ts   # Zod schemas for all inputs
-                └── utils.ts         # cn(), slugify(), formatBytes()
-```
-
----
-
-## Data Model
-
-```
-User
- ├── Brand[]           → logo, colors, fonts per clothing label
- │    └── Mockup[]    → canvas designs referencing a Template
- ├── Collection[]      → lookbooks grouping multiple mockups
- ├── Export[]          → download history (PNG / WebP / PDF)
- └── Subscription      → Stripe plan (FREE / PRO / STUDIO)
-
-Template              → seeded garment library (tees, hoodies, hats …)
- ├── imageUrl          → Cloudinary URL of blank garment photo
- ├── maskUrl           → compositing mask for design placement
- └── designArea        → JSON bounding box { x, y, width, height }
-```
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- **Node.js 20+**
-- **PostgreSQL** — local, [Neon](https://neon.tech) (free tier), [Supabase](https://supabase.com), or [Railway](https://railway.app)
-- Accounts (all have free tiers): [Clerk](https://clerk.com) · [Cloudinary](https://cloudinary.com) · [Stripe](https://stripe.com)
-
-### 1 — Clone
+Besides the demo, the repo contains a full-stack setup you can build on. It is switched on when a Clerk publishable key is present (`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`); otherwise the app falls back to demo mode (see [`apps/web/src/lib/demo.ts`](apps/web/src/lib/demo.ts)). Set `NEXT_PUBLIC_DEMO_MODE=true` to force demo mode even when keys are set.
 
 ```bash
-git clone https://github.com/zyadhajaji/threadforge.git
-cd threadforge
-```
-
-### 2 — Environment
-
-```bash
-cp .env.example apps/web/.env.local
-```
-
-Open `apps/web/.env.local` and fill in all values. Every variable is documented in [`.env.example`](.env.example).
-
-### 3 — Install & run
-
-```bash
+cp .env.example apps/web/.env.local   # fill in DATABASE_URL, Clerk, Cloudinary, Stripe, Resend
 cd apps/web
-npm install
-npx prisma migrate dev    # applies migrations + generates Prisma client
-npx prisma db seed        # seeds the garment template library
-npm run dev               # http://localhost:3000
+npx prisma migrate dev
+npx prisma db seed
+npm run dev
 ```
 
-### Useful commands
+What is in place:
+
+| Piece | Status |
+|---|---|
+| Prisma schema: User, Brand, Template, Mockup, Collection, Export, Subscription | Written |
+| Clerk auth on dashboard and API routes | Written, untested |
+| REST routes: `/api/mockups`, `/api/mockups/[id]`, `/api/brands`, `/api/upload` (Cloudinary) | Written, untested |
+| Stripe webhook handler at `/api/webhooks/stripe`, plan limits in `src/lib/stripe.ts` | Written, untested |
+| Clerk webhook to create the `User` row on sign-up | Not built |
+| Stripe Checkout / billing page | Not built |
+
+All variables are listed in [`.env.example`](.env.example). If you try this path and hit a problem, an issue or PR is very welcome.
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Framework | Next.js 14 (App Router), TypeScript 5 |
+| Styling | Tailwind CSS, shadcn/ui (Radix) |
+| Canvas editor | Fabric.js 5 |
+| Demo storage | Browser `localStorage` |
+| Database / ORM | PostgreSQL, Prisma 5 (full-stack mode) |
+| Auth | Clerk (full-stack mode) |
+| Images | Cloudinary (full-stack mode) |
+| Payments | Stripe webhooks (full-stack mode) |
+| Validation | Zod |
+| CI | GitHub Actions: lint, typecheck, build |
+
+Project layout, API conventions and design rules are documented in [`CLAUDE.md`](CLAUDE.md).
 
 ```bash
-npm run typecheck         # tsc --noEmit — run before every commit
-npm run lint              # ESLint
-npx prisma studio         # GUI database browser at localhost:5555
-npx prisma migrate reset  # wipe + re-migrate (dev only)
+npm run typecheck   # tsc --noEmit
+npm run lint        # eslint
+npm run build       # production build
 ```
 
 ---
 
 ## Roadmap
 
-- [x] Prisma schema — User, Brand, Template, Mockup, Collection, Export, Subscription
-- [x] Fabric.js canvas editor components
-- [x] API routes — mockups, brands, upload, Stripe webhooks
-- [x] Cloudinary + Stripe + Clerk wiring
-- [x] Landing page + dashboard shell + CI pipeline
-- [ ] Clerk webhook → sync new sign-ups to DB
-- [ ] Editor page (`/dashboard/editor/[id]`) — page wrapping the canvas components
-- [ ] Brands & Collections dashboard pages
-- [ ] Stripe Checkout upgrade flow + billing settings
+Done:
+
+- [x] Zero-config demo mode
+- [x] Canvas editor with print-area clipping, recolor, undo/redo, autosave
+- [x] PNG / WebP export, all-colorways zip
+- [x] Brand kits (palette, logo)
+- [x] 8 garment templates
+
+Not built yet:
+
+- [ ] Collections / lookbooks
+- [ ] Settings and Stripe Checkout billing flow
+- [ ] Clerk webhook (user sync)
+- [ ] PDF export
+- [ ] More templates (hats, joggers, jackets, shorts, dresses exist as categories in the data model but have no artwork)
 - [ ] Dark mode toggle
-- [ ] AI-powered design placement suggestions
-- [ ] Bulk mockup generation (one design × multiple colorways)
-- [ ] Shopify integration — push mockups directly to product listings
-- [ ] Printful / Printify integration
-- [ ] Shareable lookbook public URLs
-- [ ] Headless mockup generation API
+- [ ] Shareable lookbook links
+- [ ] Shopify and Printful / Printify integrations
+- [ ] AI-assisted design placement
+- [ ] Hosted live demo
 
 ---
 
 ## Contributing
 
-Pull requests are welcome. For major changes, open an issue first to discuss what you'd like to change.
+Pull requests are welcome. For larger changes, open an issue first.
 
-1. Fork the repo
-2. Create a branch: `git checkout -b feat/your-feature`
-3. Commit your changes following the [commit convention](CLAUDE.md#commit-conventions)
+1. Fork the repo and create a branch: `git checkout -b feat/your-feature`
+2. Run `npm run typecheck && npm run lint` in `apps/web`
+3. Commit following the [commit convention](CLAUDE.md#commit-conventions)
 4. Open a pull request
 
 ---
 
 ## License
 
-[MIT](LICENSE) — free to use, fork, and build on.
+[MIT](LICENSE)
 
----
-
-<div align="center">
-
-**Keywords:** clothing mockup generator · t-shirt mockup tool · apparel mockup SaaS · fashion brand mockup · print-on-demand mockup · streetwear mockup · Next.js SaaS boilerplate · Fabric.js canvas editor · brand kit management · garment mockup · lookbook builder · mockup generator open source
-
-</div>
+<sub>Built with [Forge Skills](https://github.com/zyadhajaji/forge-skills), the author's design-quality skill set.</sub>

@@ -93,7 +93,7 @@ export function NewMockupDialog({ label = "New mockup" }: NewMockupDialogProps) 
           <DialogDescription>Pick a garment template to start designing on.</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="h-96 rounded-lg border">
+        <ScrollArea className="h-[min(30rem,50vh)] rounded-lg border">
           <div className="grid grid-cols-2 gap-4 p-4 sm:grid-cols-3 lg:grid-cols-4">
             {TEMPLATES.map((tpl) => {
               const selected = template?.slug === tpl.slug;
@@ -108,7 +108,7 @@ export function NewMockupDialog({ label = "New mockup" }: NewMockupDialogProps) 
                     selected && "ring-2 ring-primary"
                   )}
                 >
-                  <div className="aspect-[5/6] bg-muted p-2">
+                  <div className="aspect-square bg-muted p-2">
                     <GarmentPreview imageUrl={tpl.imageUrl} color={selected ? color : undefined} alt={tpl.name} />
                   </div>
                   <p className="truncate px-2 py-2 text-xs font-medium">{tpl.name}</p>
